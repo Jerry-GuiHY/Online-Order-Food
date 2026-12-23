@@ -5,12 +5,16 @@ const axios = require('axios')
 const crypto = require('crypto')
 
 cloud.init({
-  env: '填写你的环境ID'
+  env: 'cloud1-d6gu2pmoobc6bd28a'
 })
 
 const baseUrl = 'https://iot-device.trenditiot.com'
-const appid = '填写你的打印平台AppID'
-const appsecret = '填写你的打印平台AppSecret'
+const appid = String(process.env.TRENDIT_APP_ID || '').trim()
+const appkey = String(process.env.TRENDIT_APP_KEY || '').trim()
+
+function getUnixTime() {
+  return Math.floor(Date.now() / 1000)
+}
 
 // 生成随机字符串
 function getNonceStr() {
@@ -20,7 +24,7 @@ function getNonceStr() {
 // 生成签名
 function getSign(uid, stime, appid, body) {
   const requestBody = JSON.stringify(body)
-  const strToSign = `${uid}${appid}${stime}${appsecret}${requestBody}`
+  const strToSign = `${uid}${appid}${stime}${appkey}${requestBody}`
   const md5sum = crypto.createHash('md5')
   md5sum.update(strToSign)
   const signature = md5sum.digest('hex')
@@ -29,6 +33,13 @@ function getSign(uid, stime, appid, body) {
 
 // HTTP请求封装
 async function request(options) {
+  if (!appid || !appkey) {
+    throw {
+      code: -1,
+      message: '打印平台凭证未配置，请设置 TRENDIT_APP_ID 和 TRENDIT_APP_KEY'
+    }
+  }
+
   try {
     const response = await axios({
       url: options.url,
@@ -38,9 +49,19 @@ async function request(options) {
       headers: options.headers || {},
       timeout: options.timeout || 30000
     })
-    return response.data
+    const result = response.data
+    if (!result || Number(result.code) !== 0) {
+      throw {
+        code: result && result.code,
+        message: result && result.message || '打印平台返回失败',
+        data: result && result.data
+      }
+    }
+    return result
   } catch (error) {
-    if (error.response) {
+    if (error && error.code !== undefined && !error.response && !error.request) {
+      throw error
+    } else if (error.response) {
       // 服务器返回了错误状态码
       throw {
         code: error.response.status,
@@ -78,7 +99,7 @@ exports.main = async (event, context) => {
   app.router('addPrinter', async (ctx, next) => {
     const { sn, key, name } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
     const body = [{
       sn: sn,
       key: key,
@@ -98,6 +119,16 @@ exports.main = async (event, context) => {
           'sign': getSign(uid, time, appid, body)
         }
       })
+      const bindFailure = result.data && Array.isArray(result.data.fail)
+        ? result.data.fail[0]
+        : null
+      if (bindFailure) {
+        throw {
+          code: bindFailure.code,
+          message: bindFailure.reason || '设备绑定失败',
+          data: bindFailure
+        }
+      }
       ctx.body = { success: true, data: result }
     } catch (error) {
       console.error('绑定打印机失败', error)
@@ -114,7 +145,7 @@ exports.main = async (event, context) => {
   app.router('delPrinter', async (ctx, next) => {
     const { sn } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
     const body = Array.isArray(sn) ? sn : [sn]
 
     try {
@@ -146,7 +177,7 @@ exports.main = async (event, context) => {
   app.router('setDensity', async (ctx, next) => {
     const { sn, density } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
     const body = { sn, density }
 
     try {
@@ -178,7 +209,7 @@ exports.main = async (event, context) => {
   app.router('setPrintSpeed', async (ctx, next) => {
     const { sn, printSpeed } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
     const body = { sn, printSpeed }
 
     try {
@@ -210,7 +241,7 @@ exports.main = async (event, context) => {
   app.router('setVolume', async (ctx, next) => {
     const { sn, volume } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
     const body = { sn, volume }
 
     try {
@@ -242,7 +273,7 @@ exports.main = async (event, context) => {
   app.router('getDeviceStatus', async (ctx, next) => {
     const { sn } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
     const body = { sn }
 
     try {
@@ -274,7 +305,7 @@ exports.main = async (event, context) => {
   app.router('printNote', async (ctx, next) => {
     const { $url, ...printData } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
 
     try {
       const result = await request({
@@ -305,7 +336,7 @@ exports.main = async (event, context) => {
   app.router('cleanWaitingQueue', async (ctx, next) => {
     const { sn } = ctx.event
     const uid = getNonceStr()
-    const time = new Date().getTime()
+    const time = getUnixTime()
     const body = { sn }
 
     try {

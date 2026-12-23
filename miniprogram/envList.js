@@ -1,4 +1,4 @@
-const envList = [{"envId":"填写你的环境ID","alias":"填写你的环境别名"}]
+const envList = [{"envId":"cloud1-d6gu2pmoobc6bd28a","alias":"cloud1"}]
 const isMac = false
 module.exports = {
     envList,

@@ -9,6 +9,9 @@
       <view class="store-copy">
         <view class="store-name">{{shopName || '店铺名称'}}</view>
         <view class="store-welcome">{{welcomeText || '欢迎光临本店'}}</view>
+        <view class="store-detail">公告：{{shopAnnouncement}}</view>
+        <view class="store-detail">地址：{{shopAddress}}</view>
+        <view class="store-detail">配送：{{deliveryArea}}</view>
       </view>
     </view>
   </view>
@@ -48,6 +51,89 @@
         bindinput="onWelcomeTextInput"
       ></textarea>
       <view class="field-counter">{{welcomeText.length}} / 48</view>
+    </view>
+
+    <view class="form-item">
+      <view class="form-label">
+        <text>商家公告</text>
+        <text class="required">*</text>
+      </view>
+      <textarea
+        class="form-textarea announcement-textarea"
+        value="{{shopAnnouncement}}"
+        maxlength="300"
+        placeholder="请输入顾客在门店详情中看到的公告"
+        bindinput="onShopAnnouncementInput"
+      ></textarea>
+      <view class="field-counter">{{shopAnnouncement.length}} / 300</view>
+    </view>
+
+    <view class="form-item">
+      <view class="form-label">
+        <text>联系电话</text>
+        <text class="required">*</text>
+      </view>
+      <input
+        class="form-input"
+        value="{{servicePhone}}"
+        maxlength="20"
+        type="number"
+        placeholder="请输入门店联系电话"
+        bindinput="onServicePhoneInput"
+        confirm-type="done"
+      />
+      <view class="field-counter input-counter">{{servicePhone.length}} / 20</view>
+    </view>
+
+    <view class="form-item">
+      <view class="form-label">
+        <text>门店地址</text>
+        <text class="required">*</text>
+      </view>
+      <textarea
+        class="form-textarea"
+        value="{{shopAddress}}"
+        maxlength="80"
+        placeholder="请输入门店地址"
+        bindinput="onShopAddressInput"
+      ></textarea>
+      <view class="field-counter">{{shopAddress.length}} / 80</view>
+    </view>
+
+    <view class="form-item">
+      <view class="form-label">
+        <text>配送范围</text>
+        <text class="required">*</text>
+      </view>
+      <input
+        class="form-input"
+        value="{{deliveryArea}}"
+        maxlength="40"
+        placeholder="请输入配送范围"
+        bindinput="onDeliveryAreaInput"
+        confirm-type="done"
+      />
+      <view class="field-counter input-counter">{{deliveryArea.length}} / 40</view>
+    </view>
+
+    <view class="form-item location-item">
+      <view class="form-label">
+        <text>导航位置</text>
+      </view>
+      <view class="location-card">
+        <view class="location-copy">
+          <view class="location-status {{hasShopLocation ? 'is-set' : ''}}">
+            {{hasShopLocation ? '已设置门店地图位置' : '尚未设置，顾客暂时无法导航'}}
+          </view>
+          <view class="location-name" wx:if="{{hasShopLocation}}">
+            {{shopLocationName || shopAddress}}
+          </view>
+        </view>
+        <view class="location-btn" bindtap="chooseShopLocation">
+          <text class="cuIcon-location"></text>
+          <text>{{hasShopLocation ? '重新选择' : '地图选点'}}</text>
+        </view>
+      </view>
     </view>
   </view>
 

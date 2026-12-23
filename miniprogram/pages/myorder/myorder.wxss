@@ -120,44 +120,6 @@
   padding: 30rpx;
 }
 
-/* 充值订单信息 */
-.recharge-info {
-  padding: 20rpx;
-  background: #f9f9f9;
-  border-radius: 12rpx;
-}
-
-.recharge-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 15rpx;
-}
-
-.recharge-item:last-child {
-  margin-bottom: 0;
-}
-
-.recharge-label {
-  font-size: 28rpx;
-  color: #666;
-}
-
-.recharge-value {
-  font-size: 30rpx;
-  color: #333;
-  font-weight: bold;
-}
-
-.recharge-value.gift {
-  color: #ff6b6b;
-}
-
-.recharge-value.total {
-  color: #d94335;
-  font-size: 36rpx;
-}
-
 /* 点餐订单商品列表 */
 .goods-list {
   margin-bottom: 20rpx;
@@ -255,7 +217,7 @@
   margin-bottom: 8rpx;
 }
 
-.order-table-code {
+.order-detail-text {
   font-size: 24rpx;
   color: #38b2ac;
   font-weight: 500;
@@ -265,6 +227,12 @@
   display: flex;
   justify-content: flex-end;
   align-items: center;
+}
+
+.refund-summary {
+  color: #d94335;
+  font-size: 24rpx;
+  text-align: right;
 }
 
 .order-price {
@@ -394,28 +362,18 @@
   color: #9aa1ad;
 }
 
-.recharge-info {
-  background: #fbfcfd;
-  border: 1rpx solid #ebeef3;
-}
-
 .goods-image {
   background: #f0f2f5;
 }
 
 .goods-sku,
-.order-table-code {
+.order-detail-text {
   color: #1f9d8a;
 }
 
 .goods-price,
-.price-num,
-.recharge-value.total {
+.price-num {
   color: #d94335;
-}
-
-.recharge-value.gift {
-  color: #c77a18;
 }
 
 .order-footer {

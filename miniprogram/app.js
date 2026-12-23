@@ -1,4 +1,6 @@
 //app.js
+const ADMIN_POLICY_VERSION = 'admin-allowlist-20260810-v3'
+
 App({
   onLaunch: async function () {
     if (!wx.cloud) {
@@ -11,12 +13,13 @@ App({
         openidPromise: null, // 用于存储获取openid的Promise对象
         userInfo: null, // 用户信息
         userInfoReady: false,
-        userInfoPromise: null // 用于存储获取用户信息的Promise对象
+        userInfoPromise: null, // 用于存储获取用户信息的Promise对象
+        adminVerified: false
       }
       this.userInfoListeners = []
 
       wx.cloud.init({
-        env: '填写你的环境ID',
+        env: 'cloud1-d6gu2pmoobc6bd28a',
         traceUser: true,
       })
       
@@ -50,6 +53,21 @@ App({
         try {
           // 等待openid获取完成
           await that.checkOpenid();
+
+          const route = String(this.route || '')
+          if (route.startsWith('pages/admin/')) {
+            const allowed = await that.checkAdminAccess()
+            if (!allowed || !that.globalData.adminVerified) {
+              wx.hideLoading()
+              wx.showToast({
+                title: '请使用管理员账号登录',
+                icon: 'none'
+              })
+              wx.switchTab({ url: '/pages/myhome/myhome' })
+              return
+            }
+          }
+
           wx.hideLoading();
           
           // 调用原来的onLoad
@@ -69,6 +87,24 @@ App({
       // 调用原始的Page构造函数
       return originalPage(pageConfig);
     };
+  },
+
+  checkAdminAccess: async function() {
+    try {
+      const res = await wx.cloud.callFunction({
+        name: 'adminAccess',
+        data: { action: 'authorize' }
+      })
+      const result = res.result || {}
+      return Boolean(
+        result.success &&
+        result.allowed &&
+        result.policyVersion === ADMIN_POLICY_VERSION
+      )
+    } catch (err) {
+      console.error('管理员权限检查失败', err)
+      return false
+    }
   },
   
   // 将获取openid封装为Promise，方便页面等待openid加载完成
@@ -149,7 +185,6 @@ App({
       const addRes = await db.collection('user').add({
         data: {
           ...updateData,
-          balance: 0,
           createTime
         }
       })
@@ -158,7 +193,6 @@ App({
         _id: addRes._id,
         _openid: openid,
         ...updateData,
-        balance: 0,
         createTime
       })
       return this.globalData.userInfo

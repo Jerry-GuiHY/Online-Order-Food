@@ -1,6 +1,8 @@
 // pages/myhome/myhome.js
 const app = getApp()
 const db = wx.cloud.database()
+const SERVICE_PHONE = '13514916382'
+const ADMIN_POLICY_VERSION = 'admin-allowlist-20260810-v3'
 
 Page({
   data: {
@@ -12,6 +14,7 @@ Page({
     showPasswordModal: false, // 显示密码输入框
     adminPassword: '', // 管理员密码
     isFirstTime: false, // 是否首次登录
+    spentAmount: '0.00',
     version: '' // 版本号
   },
 
@@ -26,6 +29,7 @@ Page({
       this.applyUserInfo(app.globalData.userInfo)
     }
     this.loadUserInfo()
+    this.loadSpentAmount()
     this.getVersion()
   },
 
@@ -34,6 +38,7 @@ Page({
       this.applyUserInfo(app.globalData.userInfo)
     }
     this.loadUserInfo()
+    this.loadSpentAmount()
   },
 
   onUnload() {
@@ -47,8 +52,7 @@ Page({
     this.setData({
       userInfo: {
         ...(this.data.userInfo || {}),
-        ...userInfo,
-        balance: typeof userInfo.balance === 'undefined' ? 0 : userInfo.balance
+        ...userInfo
       }
     })
   },
@@ -63,16 +67,6 @@ Page({
       
       if (res.data && res.data.length > 0) {
         const user = res.data[0]
-        // 初始化余额字段
-        if (typeof user.balance === 'undefined') {
-          await db.collection('user').doc(user._id).update({
-            data: {
-              balance: 0
-            }
-          })
-          user.balance = 0
-        }
-
         this.applyUserInfo(user)
         
         // 同时更新全局数据，确保其他页面也能获取最新信息
@@ -84,6 +78,38 @@ Page({
       }
     } catch (err) {
       console.error('获取用户信息失败', err)
+    }
+  },
+
+  async loadSpentAmount() {
+    try {
+      const openid = app.globalData.openid
+      if (!openid) return
+
+      const _ = db.command
+      const $ = db.command.aggregate
+      const res = await db.collection('order')
+        .aggregate()
+        .match({
+          _openid: openid,
+          type: 'order',
+          pay_status: true,
+          status: _.neq(3)
+        })
+        .group({
+          _id: null,
+          total: $.sum('$finalPrice'),
+          refunded: $.sum('$refundedAmount')
+        })
+        .end()
+
+      const summary = res.list && res.list.length > 0 ? res.list[0] : {}
+      const total = Number(summary.total || 0) - Number(summary.refunded || 0)
+      this.setData({
+        spentAmount: (Number.isFinite(total) ? total : 0).toFixed(2)
+      })
+    } catch (err) {
+      console.error('获取已消费金额失败', err)
     }
   },
 
@@ -113,8 +139,9 @@ Page({
   // 联系客服
   // 联系客服
   contactService() {
-    // 使用button的open-type="contact"功能
-    // 这里可以添加额外的逻辑，比如统计点击次数等
+    wx.makePhoneCall({
+      phoneNumber: SERVICE_PHONE
+    })
   },
 
   // 管理员入口触发
@@ -142,21 +169,38 @@ Page({
   async checkAdminFirstTime() {
     try {
       wx.showLoading({ title: '检查中...' })
-      const res = await db.collection('admin').get()
-      
+      const accessRes = await wx.cloud.callFunction({
+        name: 'adminAccess',
+        data: { action: 'check' }
+      })
+      const result = accessRes.result || {}
       wx.hideLoading()
+
+      if (
+        !result.success ||
+        !result.allowed ||
+        result.policyVersion !== ADMIN_POLICY_VERSION
+      ) {
+        wx.showToast({
+          title: result.policyVersion && result.error
+            ? result.error
+            : '管理员权限版本不一致，请重新部署',
+          icon: 'none'
+        })
+        return
+      }
+
       this.setData({
         showPasswordModal: true,
-        isFirstTime: res.data.length === 0,
+        isFirstTime: Boolean(result.needsPasswordSetup),
         adminPassword: ''
       })
     } catch (err) {
       wx.hideLoading()
       console.error('检查管理员失败', err)
-      this.setData({
-        showPasswordModal: true,
-        isFirstTime: true,
-        adminPassword: ''
+      wx.showToast({
+        title: '管理员权限检查失败',
+        icon: 'none'
       })
     }
   },
@@ -204,75 +248,39 @@ Page({
 
     try {
       wx.showLoading({ title: this.data.isFirstTime ? '设置中...' : '验证中...' })
-      
-      // 查询管理员记录（只取第一条）
-      const res = await db.collection('admin').limit(1).get()
-      
-      if (this.data.isFirstTime) {
-        // 首次设置密码
-        if (res.data && res.data.length > 0) {
-          // 如果已存在记录，提示管理员已存在，需要登录
-          wx.hideLoading()
-          wx.showToast({
-            title: '管理员已存在，请登录',
-            icon: 'none'
-          })
-          // 切换为登录模式
-          this.setData({
-            isFirstTime: false,
-            adminPassword: ''
-          })
-          return
-        } else {
-          // 如果不存在记录，则添加新记录
-          await db.collection('admin').add({
-            data: {
-              password: password,
-              createTime: new Date(),
-              updateTime: new Date()
-            }
-          })
-          
-          wx.hideLoading()
-          wx.showToast({
-            title: '密码设置成功',
-            icon: 'success'
-          })
-          
-          // 跳转到管理员页面
-          wx.navigateTo({
-            url: '/pages/admin/admin'
-          })
-          
-          this.closePasswordModal()
+      const accessRes = await wx.cloud.callFunction({
+        name: 'adminAccess',
+        data: {
+          action: this.data.isFirstTime ? 'setupPassword' : 'verifyPassword',
+          password
         }
-      } else {
-        // 验证密码
-        wx.hideLoading()
-        
-        if (res.data.length === 0) {
-          wx.showToast({
-            title: '管理员未设置',
-            icon: 'none'
-          })
-          return
-        }
-        
-        const admin = res.data[0]
-        if (admin.password === password) {
-          // 验证成功，跳转到管理员页面
-          wx.navigateTo({
-            url: '/pages/admin/admin'
-          })
-          
-          this.closePasswordModal()
-        } else {
-          wx.showToast({
-            title: '密码错误',
-            icon: 'none'
-          })
-        }
+      })
+      const result = accessRes.result || {}
+      wx.hideLoading()
+
+      if (
+        !result.success ||
+        !result.allowed ||
+        result.policyVersion !== ADMIN_POLICY_VERSION
+      ) {
+        wx.showToast({
+          title: result.policyVersion && result.error
+            ? result.error
+            : '管理员权限版本不一致，请重新部署',
+          icon: 'none'
+        })
+        return
       }
+
+      wx.showToast({
+        title: this.data.isFirstTime ? '密码设置成功' : '验证成功',
+        icon: 'success'
+      })
+      app.globalData.adminVerified = true
+      wx.navigateTo({
+        url: '/pages/admin/admin'
+      })
+      this.closePasswordModal()
     } catch (err) {
       wx.hideLoading()
       console.error('操作失败', err)
@@ -285,10 +293,8 @@ Page({
 
   // 获取版本号
   getVersion() {
-    const accountInfo = wx.getAccountInfoSync()
-    const version = accountInfo.miniProgram.version || '1.0.0'
     this.setData({
-      version: version
+      version: '1.02'
     })
   }
 })

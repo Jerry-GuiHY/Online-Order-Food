@@ -4,16 +4,12 @@ const db = wx.cloud.database()
 Page({
   data: {
     orders: [],
-    orderType: 0, // 0: 全部, 1: 外卖订单
-    typeOptions: [
-      { text: '全部订单', value: 0 },
-      { text: '外卖订单', value: 1 }
-    ],
     // 分页相关
     orderPage: 0,
     orderPageSize: 20,
     orderHasMore: true,
-    loadingOrders: false
+    loadingOrders: false,
+    refundingOrderId: ''
   },
 
   onLoad() {
@@ -46,12 +42,8 @@ Page({
 
     try {
       let where = {
-        pay_status: true // 只获取已支付成功的订单
-      }
-      
-      // 按类型筛选
-      if (this.data.orderType === 1) {
-        where.type = 'order'
+        pay_status: true,
+        type: 'order'
       }
       
       const pageSize = this.data.orderPageSize
@@ -80,9 +72,21 @@ Page({
 
       // 处理订单数据，格式化时间并处理标签显示
       const list = (res.data || []).map(order => {
+        const refundedAmount = Number(order.refundedAmount || 0)
+        const remainingRefundAmount = Math.max(0, Number(order.finalPrice || 0) - refundedAmount)
+        const deliveryFee = Number(order.deliveryFee || 0)
         const orderData = {
           ...order,
-          createTimeText: order.createTime ? formatTime(order.createTime) : ''
+          deliveryFee,
+          deliveryFeeText: deliveryFee.toFixed(2),
+          createTimeText: order.createTime ? formatTime(order.createTime) : '',
+          statusText: this.getOrderStatusText(order),
+          refundedAmountText: refundedAmount.toFixed(2),
+          remainingRefundAmount,
+          remainingRefundAmountText: remainingRefundAmount.toFixed(2),
+          canStartPreparation: order.status === 4 || order.status === 0 || order.status === undefined,
+          canComplete: order.status === 1,
+          canPartialRefund: order.status !== 3 && remainingRefundAmount >= 0.01
         }
 
         // tags 现在直接是字符串数组，不需要额外处理
@@ -114,17 +118,90 @@ Page({
     }
   },
 
-  // 订单类型切换（tabs）
-  onChange(e) {
-    const index = e.detail.index
-    this.setData({
-      orderType: index,
-      // 重置分页状态
-      orderPage: 0,
-      orderHasMore: true,
-      orders: []
-    }, () => {
-      this.loadOrders()
+  getOrderStatusText(order) {
+    if (order.status === 4) return '已支付，等待确认'
+    if (order.status === 1) return '正在制作'
+    if (order.status === 2) return '已完成'
+    if (order.status === 3) return '已取消并退款'
+    return order.pay_status ? '已支付，等待确认' : '待支付'
+  },
+
+  updateOrderStatus(e) {
+    const order = e.currentTarget.dataset.order
+    const targetStatus = Number(e.currentTarget.dataset.status)
+    const actionText = targetStatus === 1 ? '开始制作' : '标记完成'
+
+    wx.showModal({
+      title: actionText,
+      content: targetStatus === 1
+        ? '开始制作后，顾客将不能自行取消订单。是否继续？'
+        : '确认餐品已经制作完成？',
+      success: async (res) => {
+        if (!res.confirm) return
+
+        try {
+          wx.showLoading({ title: '处理中...', mask: true })
+          const updateRes = await wx.cloud.callFunction({
+            name: 'updateOrderStatus',
+            data: { orderId: order._id, targetStatus }
+          })
+          if (!updateRes.result || !updateRes.result.success) {
+            throw new Error(updateRes.result?.error || '操作失败')
+          }
+          wx.showToast({ title: '状态已更新', icon: 'success' })
+          this.loadOrders()
+        } catch (err) {
+          console.error('更新订单状态失败', err)
+          wx.showToast({ title: err.message || '操作失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+        }
+      }
+    })
+  },
+
+  partialRefund(e) {
+    const order = e.currentTarget.dataset.order
+    if (this.data.refundingOrderId) return
+
+    wx.showModal({
+      title: '漏加食材退款',
+      content: `剩余可退 ¥${order.remainingRefundAmountText}，请输入本次退款金额`,
+      editable: true,
+      placeholderText: '例如：2.00',
+      success: async (res) => {
+        if (!res.confirm) return
+
+        const refundAmount = Number(res.content)
+        const refundAmountInCents = Math.round(refundAmount * 100)
+        const remainingAmountInCents = Math.round(Number(order.remainingRefundAmount) * 100)
+        if (!Number.isFinite(refundAmount) || refundAmount <= 0 || refundAmountInCents / 100 !== refundAmount || refundAmountInCents > remainingAmountInCents) {
+          wx.showToast({ title: '请输入不超过剩余金额的两位小数', icon: 'none' })
+          return
+        }
+
+        const requestId = `pr${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+        this.setData({ refundingOrderId: order._id })
+
+        try {
+          wx.showLoading({ title: '退款中...', mask: true })
+          const refundRes = await wx.cloud.callFunction({
+            name: 'partialRefund',
+            data: { orderId: order._id, requestId, refundAmount }
+          })
+          if (!refundRes.result || !refundRes.result.success) {
+            throw new Error(refundRes.result?.error || '部分退款失败')
+          }
+          wx.showToast({ title: `已退款¥${refundAmount.toFixed(2)}`, icon: 'success' })
+          this.loadOrders()
+        } catch (err) {
+          console.error('部分退款失败', err)
+          wx.showToast({ title: err.message || '退款失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ refundingOrderId: '' })
+        }
+      }
     })
   },
 
@@ -201,4 +278,3 @@ Page({
     })
   }
 })
-

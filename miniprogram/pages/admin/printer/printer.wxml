@@ -159,6 +159,7 @@
             class="form-input" 
             placeholder="请输入打印机编号" 
             value="{{bindForm.sn}}"
+            maxlength="50"
             bindinput="onSnInput"
           />
         </view>
@@ -168,6 +169,8 @@
             class="form-input" 
             placeholder="请输入设备绑定码" 
             value="{{bindForm.key}}"
+            password="{{true}}"
+            maxlength="255"
             bindinput="onKeyInput"
           />
         </view>
@@ -177,6 +180,7 @@
             class="form-input" 
             placeholder="请输入设备名称（可选）" 
             value="{{bindForm.name}}"
+            maxlength="50"
             bindinput="onNameInput"
           />
         </view>

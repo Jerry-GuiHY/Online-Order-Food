@@ -69,6 +69,13 @@
         clickable
         bind:click="goToOrder"
       />
+      <van-grid-item
+        icon="down"
+        icon-color="#d94335"
+        text="导入菜单"
+        clickable
+        bind:click="importMenuData"
+      />
     </van-grid>
   </view>
 

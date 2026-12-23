@@ -1,0 +1,10 @@
+{
+  "name": "adminAccess",
+  "version": "1.0.0",
+  "description": "Authorize and synchronize the fixed administrator allowlist",
+  "main": "index.js",
+  "license": "ISC",
+  "dependencies": {
+    "wx-server-sdk": "~3.0.1"
+  }
+}

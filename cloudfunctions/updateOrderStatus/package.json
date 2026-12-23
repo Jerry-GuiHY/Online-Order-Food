@@ -1,0 +1,11 @@
+{
+  "name": "updateOrderStatus",
+  "version": "1.0.0",
+  "description": "Update paid order preparation status",
+  "main": "index.js",
+  "license": "ISC",
+  "dependencies": {
+    "wx-server-sdk": "~3.0.1"
+  }
+}
+

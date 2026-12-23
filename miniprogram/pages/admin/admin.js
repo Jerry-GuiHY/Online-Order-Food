@@ -1,6 +1,4 @@
 // pages/admin/admin.js
-const db = wx.cloud.database()
-
 Page({
   data: {
     showPasswordModal: false,
@@ -66,6 +64,53 @@ Page({
   goToOrder() {
     wx.navigateTo({
       url: '/pages/admin/order/order'
+    })
+  },
+
+  importMenuData() {
+    wx.showModal({
+      title: '批量上传菜品',
+      content: '将分批上传137项菜品及125张图片，同名菜品会更新，重复执行不会重复创建。是否继续？',
+      success: async (res) => {
+        if (!res.confirm) return
+
+        try {
+          let offset = 0
+          let total = 137
+
+          while (offset !== null) {
+            wx.showLoading({ title: `上传${offset}/${total}`, mask: true })
+            const importRes = await wx.cloud.callFunction({
+              name: 'initMenuData',
+              data: {
+                offset,
+                batchSize: 10
+              }
+            })
+            const result = importRes.result || {}
+            if (!result.success) {
+              throw new Error(result.error || '导入失败')
+            }
+
+            total = result.data.total
+            offset = result.data.nextOffset
+          }
+
+          wx.hideLoading()
+          wx.showToast({
+            title: `已上传${total}项`,
+            icon: 'success'
+          })
+        } catch (err) {
+          console.error('导入菜单失败', err)
+          wx.showToast({
+            title: err.message || '导入失败',
+            icon: 'none'
+          })
+        } finally {
+          wx.hideLoading()
+        }
+      }
     })
   },
 
@@ -162,38 +207,19 @@ Page({
 
     try {
       wx.showLoading({ title: '修改中...' })
-      
-      // 查询管理员信息
-      const res = await db.collection('admin').get()
-      
-      if (res.data.length === 0) {
-        wx.hideLoading()
-        wx.showToast({
-          title: '管理员不存在',
-          icon: 'none'
-        })
-        return
-      }
-
-      const admin = res.data[0]
-      
-      // 验证旧密码
-      if (admin.password !== oldPassword) {
-        wx.hideLoading()
-        wx.showToast({
-          title: '原密码错误',
-          icon: 'none'
-        })
-        return
-      }
-
-      // 更新密码
-      await db.collection('admin').doc(admin._id).update({
+      const accessRes = await wx.cloud.callFunction({
+        name: 'adminAccess',
         data: {
-          password: newPassword,
-          updateTime: new Date()
+          action: 'changePassword',
+          oldPassword,
+          newPassword
         }
       })
+      const result = accessRes.result || {}
+
+      if (!result.success || !result.allowed) {
+        throw new Error(result.error || '修改密码失败')
+      }
 
       wx.hideLoading()
       wx.showToast({
@@ -206,7 +232,7 @@ Page({
       wx.hideLoading()
       console.error('修改密码失败', err)
       wx.showToast({
-        title: '修改失败，请重试',
+        title: err.message || '修改失败，请重试',
         icon: 'none'
       })
     }

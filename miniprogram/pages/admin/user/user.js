@@ -1,13 +1,8 @@
 // pages/admin/user/user.js
-const db = wx.cloud.database()
-
 Page({
   data: {
     users: [],
     searchKeyword: '',
-    showBalanceModal: false,
-    currentUser: null,
-    editBalance: 0,
     isMember: false,
     // 分页相关
     userPage: 0,
@@ -110,72 +105,5 @@ Page({
     }, () => {
       this.loadUsers()
     })
-  },
-
-  // 显示编辑余额弹窗
-  showEditBalanceModal(e) {
-    const user = e.currentTarget.dataset.user
-    this.setData({
-      showBalanceModal: true,
-      currentUser: user,
-      editBalance: user.balance || 0
-    })
-  },
-
-  // 关闭余额弹窗
-  closeBalanceModal() {
-    this.setData({
-      showBalanceModal: false,
-      currentUser: null
-    })
-  },
-
-  // 阻止冒泡
-  stopPropagation() {},
-
-  // 输入余额
-  onBalanceInput(e) {
-    this.setData({
-      editBalance: parseFloat(e.detail.value) || 0
-    })
-  },
-
-  // 保存余额
-  async saveBalance() {
-    const { currentUser, editBalance } = this.data
-
-    if (editBalance < 0) {
-      wx.showToast({
-        title: '余额不能为负数',
-        icon: 'none'
-      })
-      return
-    }
-
-    try {
-      wx.showLoading({ title: '保存中...' })
-
-      await db.collection('user').doc(currentUser._id).update({
-        data: {
-          balance: editBalance
-        }
-      })
-
-      wx.hideLoading()
-      wx.showToast({
-        title: '保存成功',
-        icon: 'success'
-      })
-
-      this.closeBalanceModal()
-      this.loadUsers()
-    } catch (err) {
-      wx.hideLoading()
-      console.error('保存失败', err)
-      wx.showToast({
-        title: '保存失败',
-        icon: 'none'
-      })
-    }
   }
 })

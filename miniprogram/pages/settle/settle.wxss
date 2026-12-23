@@ -99,7 +99,7 @@
   min-height: 120rpx;
   font-size: 28rpx;
   color: #333;
-  padding: 8rpx 0;
+  padding: 0;
   line-height: 1.5;
 }
 
@@ -241,6 +241,79 @@
 
 .payment-section {
   margin-bottom: 24rpx;
+}
+
+.delivery-time-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: 60rpx;
+  padding: 0 30rpx;
+}
+
+.delivery-time-title {
+  width: 140rpx;
+  flex-shrink: 0;
+  padding: 0;
+  margin-bottom: 0;
+  line-height: 60rpx;
+}
+
+.delivery-time-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.delivery-time-picker {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 60rpx;
+  padding: 0;
+  line-height: 60rpx;
+  color: #333;
+}
+
+.delivery-closed {
+  color: #d94335;
+  font-size: 24rpx;
+}
+
+.delivery-closed {
+  flex: 1;
+  padding-top: 8rpx;
+  line-height: 1.5;
+}
+
+.delivery-area {
+  margin-top: 18rpx;
+  padding: 0 30rpx 0 170rpx;
+  color: #8a8f99;
+  font-size: 25rpx;
+  line-height: 1.5;
+}
+
+.price-summary {
+  padding-bottom: 30rpx;
+}
+
+.price-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 22rpx 30rpx 0;
+  color: #333;
+  font-size: 28rpx;
+}
+
+.delivery-fee-free {
+  color: #20a162;
+}
+
+.price-note {
+  margin: 18rpx 30rpx 0;
+  color: #999;
+  font-size: 23rpx;
+  line-height: 1.55;
 }
 
 .pay-method-item {

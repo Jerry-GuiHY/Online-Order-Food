@@ -2,7 +2,7 @@
 const cloud = require('wx-server-sdk')
 
 cloud.init({
-  env: '填写你的环境ID'
+  env: 'cloud1-d6gu2pmoobc6bd28a'
 })
 
 const db = cloud.database()

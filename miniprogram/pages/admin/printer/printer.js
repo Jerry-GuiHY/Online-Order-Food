@@ -1,6 +1,6 @@
 // pages/admin/printer/printer.js
 const db = wx.cloud.database()
-const DEFAULT_SHOP_NAME = '餐饮店'
+const DEFAULT_SHOP_NAME = '老陶记麻辣烫'
 
 Page({
   data: {
@@ -14,7 +14,7 @@ Page({
     bindForm: {
       sn: '',
       key: '',
-      name: ''
+      name: '老陶记后厨打印机'
     },
     densityText: {
       4: '较淡',
@@ -69,7 +69,7 @@ Page({
       bindForm: {
         sn: '',
         key: '',
-        name: ''
+        name: '老陶记后厨打印机'
       }
     })
   },
@@ -153,19 +153,41 @@ Page({
 
       if (!bindRes.result || !bindRes.result.success) {
         const error = bindRes.result?.error || '绑定失败'
-        wx.hideLoading()
-        wx.showModal({
-          title: '绑定失败',
-          content: error,
-          showCancel: false
-        })
-        return
+        const alreadyBound = String(error).includes('设备已绑定')
+
+        // 设备可能已绑定到当前开放平台，确认本账号能查询后再补建本地记录。
+        if (alreadyBound) {
+          const statusRes = await wx.cloud.callFunction({
+            name: 'printManage',
+            data: {
+              $url: 'getDeviceStatus',
+              sn: sn.trim()
+            }
+          })
+
+          if (!statusRes.result || !statusRes.result.success) {
+            wx.hideLoading()
+            wx.showModal({
+              title: '绑定失败',
+              content: `${error}，且当前开放平台无法查询该设备，请先解除原绑定。`,
+              showCancel: false
+            })
+            return
+          }
+        } else {
+          wx.hideLoading()
+          wx.showModal({
+            title: '绑定失败',
+            content: error,
+            showCancel: false
+          })
+          return
+        }
       }
 
       // 保存到数据库
       const printerData = {
         sn: sn.trim(),
-        key: key.trim(),
         name: name.trim() || `打印机${sn}`,
         density: 6, // 默认较浓
         printSpeed: 2, // 默认中等速度
@@ -232,21 +254,33 @@ Page({
         const error = unbindRes.result?.error || '解绑失败'
         wx.hideLoading()
         wx.showModal({
-          title: '解绑失败',
-          content: error,
-          showCancel: false
+          title: '平台解绑失败',
+          content: `${error}\n是否仅移除小程序中的旧打印机记录？`,
+          confirmText: '仅移除记录',
+          success: async (res) => {
+            if (res.confirm) {
+              await this.removeLocalPrinter(printerInfo, '旧记录已移除')
+            }
+          }
         })
         return
       }
 
-      // 从数据库删除
-      await db.collection('printer').doc(printerInfo._id).remove()
-
+      await this.removeLocalPrinter(printerInfo, '解绑成功')
+    } catch (err) {
       wx.hideLoading()
+      console.error('解绑失败', err)
       wx.showToast({
-        title: '解绑成功',
-        icon: 'success'
+        title: err.message || '解绑失败',
+        icon: 'none'
       })
+    }
+  },
+
+  async removeLocalPrinter(printerInfo, successTitle) {
+    wx.showLoading({ title: '处理中...' })
+    try {
+      await db.collection('printer').doc(printerInfo._id).remove()
 
       this.setData({
         printerInfo: null,
@@ -256,11 +290,17 @@ Page({
           workStatusDesc: '未知'
         }
       })
+
+      wx.hideLoading()
+      wx.showToast({
+        title: successTitle,
+        icon: 'success'
+      })
     } catch (err) {
       wx.hideLoading()
-      console.error('解绑失败', err)
+      console.error('移除打印机记录失败', err)
       wx.showToast({
-        title: err.message || '解绑失败',
+        title: err.message || '移除记录失败',
         icon: 'none'
       })
     }
@@ -381,7 +421,6 @@ Page({
         ],
         totalPrice: 68.00,
         finalPrice: 68.00,
-        payWithBalance: false,
         userPhone: '13800000000'
       }
       
@@ -438,15 +477,7 @@ Page({
       content += `<RIGHT><font# bolder=0 height=2 width=1>实付  ￥${finalPrice}</font#></RIGHT><BR>`
       
       // 显示支付方式
-      let payMethodText = ''
-      if (testOrder.payWithBalance !== undefined) {
-        payMethodText = testOrder.payWithBalance ? '余额支付' : '微信支付'
-      } else {
-        payMethodText = '微信支付'
-      }
-      if (payMethodText) {
-        content += `<LEFT>支付方式: ${payMethodText}</LEFT><BR>`
-      }
+      content += `<LEFT>支付方式: 微信支付</LEFT><BR>`
       
       content += `<C>--------------------------------</C><BR>`
       
@@ -464,7 +495,7 @@ Page({
         data: {
           $url: 'printNote',
           sn: printerInfo.sn,
-          voice: '20', 
+          voice: '18',
           voicePlayTimes: 1,
           voicePlayInterval: 3,
           content: content,

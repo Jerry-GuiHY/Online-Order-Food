@@ -1,28 +1,63 @@
 // pages/settle/settle.js
 const app = getApp()
 const db = wx.cloud.database()
+const MIN_ORDER_AMOUNT = 10
+const {
+  buildDeliveryOptions,
+  calculateDeliveryFee
+} = require('../../utils/deliveryRules')
+const {
+  DEFAULT_SHOP_SETTINGS,
+  loadShopSettings
+} = require('../../utils/shopSettings')
 
 Page({
   data: {
     orderGoods: [],
     totalPrice: 0,
+    deliveryFee: 0,
     finalPrice: 0,
     remark: '',
     recipientName: '',
     recipientPhone: '',
     recipientAddress: '',
-    payMethod: 'balance',
+    deliveryOptions: [],
+    deliveryIndex: 0,
+    deliveryTime: '',
+    deliveryArea: DEFAULT_SHOP_SETTINGS.deliveryArea,
     userInfo: null,
-    userBalance: 0,
     submitting: false,
     canSubmit: false,
-    showAuthModal: false,
-    savedPayMethod: null
+    showAuthModal: false
   },
 
   onLoad() {
+    this.initializeDeliveryOptions()
     this.loadCartData()
     this.loadUserInfo()
+    this.loadDeliveryArea()
+  },
+
+  async loadDeliveryArea() {
+    const settings = await loadShopSettings(db)
+    this.setData({ deliveryArea: settings.deliveryArea })
+  },
+
+  initializeDeliveryOptions() {
+    const deliveryOptions = buildDeliveryOptions()
+    const deliveryTime = deliveryOptions[0] || ''
+    const deliveryFee = deliveryTime ? calculateDeliveryFee(deliveryTime) : 0
+    this.setData({
+      deliveryOptions,
+      deliveryIndex: 0,
+      deliveryTime,
+      deliveryFee,
+      finalPrice: this.calculateFinalPrice(this.data.totalPrice, deliveryFee)
+    })
+  },
+
+  calculateFinalPrice(totalPrice, deliveryFee) {
+    return Math.round((Number(totalPrice || 0) + Number(deliveryFee || 0) + Number.EPSILON) * 100) / 100
   },
 
   onShow() {
@@ -86,16 +121,19 @@ Page({
       }
 
       const totalPrice = Number(cartData.totalPrice) || 0
+      const deliveryFee = this.data.deliveryTime
+        ? calculateDeliveryFee(this.data.deliveryTime)
+        : 0
 
       this.setData({
         orderGoods: goodsList,
         totalPrice,
-        finalPrice: totalPrice
+        deliveryFee,
+        finalPrice: this.calculateFinalPrice(totalPrice, deliveryFee)
       })
 
       wx.removeStorageSync('settleCartData')
       this.updateCanSubmit()
-      this.updatePayMethod()
     } catch (err) {
       console.error('加载购物车数据失败', err)
       wx.showToast({
@@ -114,11 +152,9 @@ Page({
       if (userInfo) {
         this.setData({
           userInfo,
-          userBalance: userInfo.balance || 0,
           recipientName: userInfo.nickName || '',
           recipientPhone: userInfo.phoneNumber || ''
         })
-        this.updatePayMethod()
         this.updateCanSubmit()
       } else {
         await this.loadUserInfoFromDB()
@@ -128,7 +164,7 @@ Page({
     }
   },
 
-  async loadUserInfoFromDB(options = {}) {
+  async loadUserInfoFromDB() {
     try {
       const openid = app.globalData.openid
       const res = await db.collection('user').where({
@@ -137,27 +173,14 @@ Page({
 
       if (res.data && res.data.length > 0) {
         const user = res.data[0]
-        if (typeof user.balance === 'undefined') {
-          await db.collection('user').doc(user._id).update({
-            data: {
-              balance: 0
-            }
-          })
-          user.balance = 0
-        }
-
         this.setData({
           userInfo: user,
-          userBalance: user.balance || 0,
           recipientName: user.nickName || '',
           recipientPhone: user.phoneNumber || ''
         })
 
         app.globalData.userInfo = user
 
-        if (!options.skipUpdatePayMethod) {
-          this.updatePayMethod()
-        }
         this.updateCanSubmit()
       }
     } catch (err) {
@@ -186,40 +209,21 @@ Page({
     })
   },
 
-  selectPayMethod(e) {
-    const payMethod = e.currentTarget.dataset.value
-
-    if (payMethod === 'balance' && this.data.userBalance < this.data.totalPrice) {
-      wx.showToast({
-        title: '余额不足，已切换为微信支付',
-        icon: 'none',
-        duration: 2000
-      })
-      this.updateFinalPrice('wechat')
-      return
-    }
-
-    this.updateFinalPrice(payMethod)
-  },
-
-  updateFinalPrice(payMethod) {
+  onDeliveryTimeChange(e) {
+    const deliveryIndex = Number(e.detail.value) || 0
+    const deliveryTime = this.data.deliveryOptions[deliveryIndex] || ''
+    const deliveryFee = deliveryTime ? calculateDeliveryFee(deliveryTime) : 0
     this.setData({
-      payMethod,
-      finalPrice: Number(this.data.totalPrice) || 0
+      deliveryIndex,
+      deliveryTime,
+      deliveryFee,
+      finalPrice: this.calculateFinalPrice(this.data.totalPrice, deliveryFee)
     })
-  },
-
-  updatePayMethod() {
-    const { userBalance, totalPrice } = this.data
-    if (userBalance >= totalPrice) {
-      this.updateFinalPrice('balance')
-    } else {
-      this.updateFinalPrice('wechat')
-    }
+    this.updateCanSubmit()
   },
 
   updateCanSubmit() {
-    const { recipientName, recipientPhone, recipientAddress, orderGoods } = this.data
+    const { recipientName, recipientPhone, recipientAddress, orderGoods, totalPrice, deliveryTime } = this.data
     let canSubmit = true
 
     if (!orderGoods || orderGoods.length === 0) {
@@ -238,11 +242,25 @@ Page({
       canSubmit = false
     }
 
+    if (Number(totalPrice) < MIN_ORDER_AMOUNT || !deliveryTime) {
+      canSubmit = false
+    }
+
     this.setData({ canSubmit })
   },
 
   async submitOrder() {
-    if (this.data.submitting) {
+    if (this._submitOrderInFlight || this.data.submitting) {
+      return
+    }
+
+    if (Number(this.data.totalPrice) < MIN_ORDER_AMOUNT) {
+      wx.showToast({ title: `菜品满${MIN_ORDER_AMOUNT}元才可下单`, icon: 'none' })
+      return
+    }
+
+    if (!this.data.deliveryTime) {
+      wx.showToast({ title: '今日已停止接单', icon: 'none' })
       return
     }
 
@@ -271,6 +289,10 @@ Page({
       return
     }
 
+    // setData 是异步的，使用页面实例锁同步阻止快速重复点击
+    this._submitOrderInFlight = true
+    this.setData({ submitting: true })
+
     try {
       await this.loadUserInfoFromDB()
     } catch (err) {
@@ -281,25 +303,14 @@ Page({
     if (!userInfo || !userInfo.avatarUrl || !userInfo.nickName || !userInfo.phoneNumber) {
       this.setData({
         showAuthModal: true,
-        savedPayMethod: this.data.payMethod
+        submitting: false
       })
+      this._submitOrderInFlight = false
       return
     }
 
-    const payMethod = this.data.payMethod
     const actualFinalPrice = Number(this.data.finalPrice) || 0
-    const payWithBalance = payMethod === 'balance'
 
-    if (payWithBalance && this.data.userBalance < actualFinalPrice) {
-      wx.showToast({
-        title: '余额不足，请使用微信支付',
-        icon: 'none'
-      })
-      this.updateFinalPrice('wechat')
-      return
-    }
-
-    this.setData({ submitting: true })
     wx.showLoading({ title: '下单中...' })
 
     try {
@@ -309,12 +320,13 @@ Page({
           orderGoods: this.data.orderGoods,
           totalPrice: this.data.totalPrice,
           finalPrice: actualFinalPrice,
-          payWithBalance,
+          payWithBalance: false,
           deliveryAddress: {
             name,
             phone,
             address
           },
+          deliveryTime: this.data.deliveryTime,
           remark: this.data.remark || ''
         }
       })
@@ -325,19 +337,6 @@ Page({
       }
 
       const orderId = doBuyRes.result.orderId
-
-      if (payWithBalance) {
-        wx.hideLoading()
-        wx.showToast({ title: '下单成功', icon: 'success' })
-        this.clearCart()
-
-        setTimeout(() => {
-          wx.switchTab({
-            url: '/pages/myorder/myorder'
-          })
-        }, 1500)
-        return
-      }
 
       wx.hideLoading()
       wx.showLoading({ title: '拉起支付中...' })
@@ -354,10 +353,29 @@ Page({
         }
       })
 
-      const payment = payRes.result && payRes.result.payment ? payRes.result.payment : payRes.result
+      const payment = payRes.result && payRes.result.payment
+
+      if (!payRes.result || payRes.result.success === false) {
+        throw new Error(payRes.result?.error || '发起支付失败')
+      }
+
+      if (!payment ||
+          !payment.timeStamp ||
+          !payment.nonceStr ||
+          typeof payment.package !== 'string' ||
+          !payment.package.startsWith('prepay_id=') ||
+          !payment.signType ||
+          !payment.paySign) {
+        throw new Error(payRes.result?.error || '微信支付参数不完整')
+      }
 
       wx.hideLoading()
-      await wx.requestPayment(payment)
+      await wx.requestPayment({
+        ...payment,
+        timeStamp: String(payment.timeStamp),
+        nonceStr: String(payment.nonceStr),
+        signType: String(payment.signType)
+      })
 
       wx.showToast({ title: '支付成功', icon: 'success' })
       this.clearCart()
@@ -368,13 +386,21 @@ Page({
         })
       }, 1500)
     } catch (err) {
-      console.error('创建订单失败', err)
       wx.hideLoading()
+
+      const errorMessage = (err && (err.errMsg || err.message)) || ''
+      if (errorMessage.includes('requestPayment:fail cancel')) {
+        wx.showToast({ title: '已取消支付', icon: 'none' })
+        return
+      }
+
+      console.error('创建订单失败', err)
       wx.showToast({
-        title: err.message || '下单失败',
+        title: errorMessage || '下单失败',
         icon: 'none'
       })
     } finally {
+      this._submitOrderInFlight = false
       this.setData({ submitting: false })
     }
   },
@@ -392,25 +418,15 @@ Page({
   },
 
   async onUserInfoSaved() {
-    const savedPayMethod = this.data.savedPayMethod || this.data.payMethod
-
     this.setData({
       showAuthModal: false
     })
 
     try {
-      await this.loadUserInfoFromDB({ skipUpdatePayMethod: true })
+      await this.loadUserInfoFromDB()
     } catch (err) {
       console.error('刷新用户信息失败', err)
     }
-
-    if (savedPayMethod) {
-      this.updateFinalPrice(savedPayMethod)
-    }
-
-    this.setData({
-      savedPayMethod: null
-    })
 
     setTimeout(() => {
       this.submitOrder()

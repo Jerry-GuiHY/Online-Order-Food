@@ -3,7 +3,7 @@ const app = getApp()
 const db = wx.cloud.database()
 Page({
   data: {
-    tabs: ['全部', '外卖订单'],
+    tabs: ['外卖订单'],
     currentTab: 0,
     orderList: [], // 订单列表
     // 分页相关
@@ -31,16 +31,6 @@ Page({
       
       if (res.data && res.data.length > 0) {
         const user = res.data[0]
-        // 初始化余额字段
-        if (typeof user.balance === 'undefined') {
-          await db.collection('user').doc(user._id).update({
-            data: {
-              balance: 0
-            }
-          })
-          user.balance = 0
-        }
-
         this.setData({
           userInfo: user
         })
@@ -80,12 +70,8 @@ Page({
       
       let query = {
         _openid: openid,
-        pay_status: true // 只展示已支付成功的订单
-      }
-      
-      // 根据标签筛选 - 只显示外卖订单
-      if (this.data.currentTab === 1) {
-        query.type = 'order'
+        pay_status: true,
+        type: 'order'
       }
       
       const pageSize = this.data.orderPageSize
@@ -112,10 +98,21 @@ Page({
         return `${y}-${m}-${d} ${hh}:${mm}`
       }
 
-      const list = (res.data || []).map(order => ({
-        ...order,
-        createTimeText: order.createTime ? formatTime(order.createTime) : ''
-      }))
+      const list = (res.data || []).map(order => {
+        const refundedAmount = Number(order.refundedAmount || 0)
+        const netPaidAmount = Math.max(0, Number(order.finalPrice || 0) - refundedAmount)
+        const deliveryFee = Number(order.deliveryFee || 0)
+        return {
+          ...order,
+          deliveryFee,
+          deliveryFeeText: deliveryFee.toFixed(2),
+          createTimeText: order.createTime ? formatTime(order.createTime) : '',
+          canCancel: order.status === undefined || order.status === 0 || order.status === 4,
+          statusText: this.getOrderStatusText(order),
+          refundedAmountText: refundedAmount.toFixed(2),
+          netPaidAmountText: netPaidAmount.toFixed(2)
+        }
+      })
       
       const newList = append ? this.data.orderList.concat(list) : list
       const hasMore = list.length === pageSize
@@ -143,6 +140,15 @@ Page({
 
   // 获取订单状态文本
   getOrderStatusText(order) {
+    if (order.status === undefined || order.status === 0) {
+      return '待支付'
+    }
+    if (order.status === 4) {
+      return '已支付，等待商家确认'
+    }
+    if (order.status === 1) {
+      return '制作中'
+    }
     if (order.status === 2) {
       return '已完成'
     }
@@ -162,10 +168,17 @@ Page({
       goodsInfo += `${item.dishName || item.goodsName || '未知菜品'}${skuName} x${item.count} ¥${item.price}\n`
     })
 
-    let content = `订单商品：\n${goodsInfo}\n合计：¥${order.totalPrice}`
+    let content = `订单商品：\n${goodsInfo}\n菜品金额：¥${order.totalPrice}`
+    content += `\n配送费：${Number(order.deliveryFee || 0) > 0 ? `¥${order.deliveryFee}` : '免费'}`
     content += `\n实付：¥${order.finalPrice}\n状态：${this.getOrderStatusText(order)}`
+    if (Number(order.refundedAmount || 0) > 0) {
+      content += `\n已退款：¥${order.refundedAmountText}\n退款后实付：¥${order.netPaidAmountText}`
+    }
     if (order.deliveryAddress) {
       content += `\n收货人：${order.deliveryAddress.name}\n电话：${order.deliveryAddress.phone}\n地址：${order.deliveryAddress.address}`
+    }
+    if (order.deliveryTime) {
+      content += `\n配送时间：${order.deliveryTime}`
     }
     if (order.remark) {
       content += `\n备注：${order.remark}`
@@ -182,14 +195,14 @@ Page({
   cancelOrder(e) {
     const order = e.currentTarget.dataset.order
 
-    if (order.status !== 0) {
+    if (order.status !== undefined && order.status !== 0 && order.status !== 4) {
       wx.showToast({ title: '该订单无法取消', icon: 'none' })
       return
     }
     
     wx.showModal({
       title: '确认取消',
-      content: '确定要取消这个订单吗？余额将原路退回',
+      content: '是否确定取消？如餐品已经开始制作将无法退单；如有问题请致电13514916382。',
       success: async (res) => {
         if (res.confirm) {
           await this.doCancelOrder(order)
@@ -203,35 +216,19 @@ Page({
     wx.showLoading({ title: '处理中...' })
     
     try {
-      const openid = app.globalData.openid
-      
-      // 更新订单状态
-      await db.collection('order').doc(order._id).update({
+      const res = await wx.cloud.callFunction({
+        name: 'cancelOrder',
         data: {
-          status: 3 // 已取消
+          orderId: order._id
         }
       })
-      
-      // 退回余额
-      if (order.finalPrice > 0) {
-        const userRes = await db.collection('user').where({
-          _openid: openid
-        }).get()
-        
-        if (userRes.data && userRes.data.length > 0) {
-          const user = userRes.data[0]
-          const newBalance = (user.balance || 0) + order.finalPrice
-          
-          await db.collection('user').doc(user._id).update({
-            data: {
-              balance: newBalance
-            }
-          })
-        }
+
+      if (!res.result || !res.result.success) {
+        throw new Error(res.result?.error || '取消失败')
       }
       
       wx.hideLoading()
-      wx.showToast({ title: '订单已取消', icon: 'success' })
+      wx.showToast({ title: '已取消并退款', icon: 'success' })
       
       // 刷新订单列表
       setTimeout(() => {
@@ -241,7 +238,7 @@ Page({
     } catch (err) {
       console.error('取消订单失败', err)
       wx.hideLoading()
-      wx.showToast({ title: '取消失败', icon: 'none' })
+      wx.showToast({ title: '未退款成功，请电话联系', icon: 'none' })
     }
   }
 })

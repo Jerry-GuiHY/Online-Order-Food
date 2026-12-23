@@ -28,9 +28,9 @@
         <view class="order-type">
           <text>外卖订单</text>
         </view>
-        <!-- <view class="order-status {{item.status === 3 ? 'cancel' : ''}}">
-          {{item.type === 'recharge' ? '已完成' : (item.status === 0 ? '待确认' : item.status === 1 ? '制作中' : item.status === 2 ? '已完成' : '已取消')}}
-        </view> -->
+        <view class="order-status {{item.status === 3 ? 'cancel' : ''}}">
+          {{item.statusText}}
+        </view>
       </view>
 
       <!-- 外卖订单内容 -->
@@ -63,10 +63,16 @@
           <view class="order-time">
             {{item.createTimeText}}
           </view>
-          <view class="order-table-code" wx:if="{{item.deliveryAddress}}">
+          <view class="order-detail-text" wx:if="{{item.deliveryAddress}}">
             地址：{{item.deliveryAddress.address}}
           </view>
-          <view class="order-table-code" wx:if="{{item.remark}}">
+          <view class="order-detail-text" wx:if="{{item.deliveryTime}}">
+            配送时间：{{item.deliveryTime}}
+          </view>
+          <view class="order-detail-text">
+            配送费：{{item.deliveryFee > 0 ? '¥' + item.deliveryFeeText : '免费'}}
+          </view>
+          <view class="order-detail-text" wx:if="{{item.remark}}">
             备注：{{item.remark}}
           </view>
         </view>
@@ -75,7 +81,13 @@
             <text class="price-label">实付：</text>
             <text class="price-num">¥{{item.finalPrice}}</text>
           </view>
-          <!-- 当前不需要详情、取消等按钮，保留结构方便后续扩展 -->
+          <view class="refund-summary" wx:if="{{item.refundedAmount > 0}}">
+            已退款 ¥{{item.refundedAmountText}} · 退款后实付 ¥{{item.netPaidAmountText}}
+          </view>
+          <view class="action-btns">
+            <view class="action-btn detail" bindtap="viewOrderDetail" data-order="{{item}}">详情</view>
+            <view class="action-btn cancel" wx:if="{{item.canCancel}}" bindtap="cancelOrder" data-order="{{item}}">取消订单</view>
+          </view>
         </view>
       </view>
     </view>

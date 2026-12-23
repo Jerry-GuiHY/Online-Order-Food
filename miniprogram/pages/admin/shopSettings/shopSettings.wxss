@@ -102,6 +102,16 @@ page {
   font-size: 23rpx;
 }
 
+.store-detail {
+  margin-top: 5rpx;
+  overflow: hidden;
+  color: #99999e;
+  font-size: 20rpx;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .form-section {
   padding: 32rpx 24rpx 16rpx;
   background: #ffffff;
@@ -160,6 +170,57 @@ page {
   height: 176rpx;
   padding: 22rpx 24rpx 48rpx;
   line-height: 1.55;
+}
+
+.announcement-textarea {
+  height: 220rpx;
+}
+
+.location-card {
+  min-height: 112rpx;
+  padding: 18rpx 18rpx 18rpx 22rpx;
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  background: #f7f7f8;
+  border: 1rpx solid #e6e6e8;
+  border-radius: 12rpx;
+}
+
+.location-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.location-status {
+  color: #8c8c91;
+  font-size: 24rpx;
+}
+
+.location-status.is-set {
+  color: #1f9d78;
+}
+
+.location-name {
+  margin-top: 8rpx;
+  overflow: hidden;
+  color: #66666b;
+  font-size: 22rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.location-btn {
+  height: 64rpx;
+  padding: 0 18rpx;
+  display: flex;
+  align-items: center;
+  gap: 7rpx;
+  flex-shrink: 0;
+  color: #d94335;
+  font-size: 23rpx;
+  background: #fff2ef;
+  border-radius: 10rpx;
 }
 
 .field-counter {

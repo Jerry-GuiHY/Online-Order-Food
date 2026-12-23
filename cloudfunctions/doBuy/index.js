@@ -1,12 +1,22 @@
 // 云函数入口文件
 const cloud = require('wx-server-sdk')
 cloud.init({
-  env: '填写你的环境ID'
+  env: 'cloud1-d6gu2pmoobc6bd28a'
 })
 
 
 const db = cloud.database()
-const DEFAULT_SHOP_NAME = '餐饮店'
+const DEFAULT_SHOP_NAME = '老陶记麻辣烫'
+const MIN_ORDER_AMOUNT = 10
+const {
+  calculateDeliveryFee,
+  isValidDeliveryTime
+} = require('./deliveryRules')
+
+function getBeijingMinutes(date = new Date()) {
+  const beijingTime = new Date(date.getTime() + 8 * 60 * 60 * 1000)
+  return beijingTime.getUTCHours() * 60 + beijingTime.getUTCMinutes()
+}
 
 function toNumber(value, fallback = 0) {
   if (value === undefined || value === null || value === '') {
@@ -167,28 +177,17 @@ function generatePrintContent(order) {
   }
 
   // 价格信息
+  const deliveryFee = Number(order.deliveryFee || 0)
   const finalPrice = (order.finalPrice || 0).toFixed(2)
 
   // 添加分隔线隔开菜品
   content += `<C>--------------------------------</C><BR>`
+  content += `<RIGHT>配送费  ${deliveryFee > 0 ? `￥${deliveryFee.toFixed(2)}` : '免费'}</RIGHT><BR>`
 
   // 实付价格，居右显示
   content += `<RIGHT><font# bolder=0 height=2 width=1>实付  ￥${finalPrice}</font#></RIGHT><BR>`
 
-  // 显示支付方式
-  let payMethodText = ''
-  if (order.payWithBalance !== undefined) {
-    // 如果payWithBalance字段存在，使用它来判断
-    payMethodText = order.payWithBalance ? '余额支付' : '微信支付'
-  } else if (order.pay_status) {
-    // 如果已支付但没有payWithBalance字段，可能是余额支付（余额支付会在创建订单时标记为已支付）
-    payMethodText = '余额支付'
-  } else {
-    payMethodText = '微信支付'
-  }
-  if (payMethodText) {
-    content += `<LEFT>支付方式: ${payMethodText}</LEFT><BR>`
-  }
+  content += `<LEFT>支付方式: 微信支付</LEFT><BR>`
 
   content += `<C>--------------------------------</C><BR>`
 
@@ -226,8 +225,8 @@ async function printOrder(orderId, orderData) {
     const printContent = generatePrintContent(orderData)
 
     // 3. 调用打印接口
-    // 外卖订单语音播报
-    const voice = '20'
+    // 大趋设备音源：18-自营外卖新订单
+    const voice = '18'
 
     const printRes = await cloud.callFunction({
       name: 'printManage',
@@ -267,10 +266,15 @@ exports.main = async (event, context) => {
     finalPrice,
     payWithBalance,
     deliveryAddress,
+    deliveryTime,
     remark
   } = event
 
   try {
+    if (payWithBalance) {
+      throw new Error('仅支持微信支付')
+    }
+
     if (event[['use', 'Mian', 'dan'].join('')] === true) {
       throw new Error('该支付方式已下线')
     }
@@ -296,6 +300,13 @@ exports.main = async (event, context) => {
     }
 
     const finalRemark = String(remark || '').trim().slice(0, 120)
+    const finalDeliveryTime = String(deliveryTime || '').trim().slice(0, 20)
+    if (!finalDeliveryTime) {
+      throw new Error('请选择配送时间')
+    }
+    if (!isValidDeliveryTime(finalDeliveryTime, getBeijingMinutes())) {
+      throw new Error('配送时间不在今日营业时段内')
+    }
 
     const result = await db.runTransaction(async transaction => {
       // 1. 检查用户是否存在
@@ -308,8 +319,6 @@ exports.main = async (event, context) => {
       }
 
       const user = userRes.data[0]
-      const currentBalance = user.balance || 0
-
       if (!Array.isArray(orderGoods) || orderGoods.length === 0) {
         throw new Error('订单商品不能为空')
       }
@@ -363,36 +372,31 @@ exports.main = async (event, context) => {
         throw new Error('菜品价格已更新，请重新确认')
       }
 
-      const recalculatedFinalPrice = recalculatedTotal
+      const deliveryFee = calculateDeliveryFee(finalDeliveryTime)
+      const recalculatedFinalPrice = roundMoney(recalculatedTotal + deliveryFee)
+
+      if (recalculatedTotal < MIN_ORDER_AMOUNT) {
+        throw new Error(`菜品满${MIN_ORDER_AMOUNT}元才可下单`)
+      }
 
       if (!assertPriceEqual(finalPrice, recalculatedFinalPrice)) {
         throw new Error('菜品价格已更新，请重新确认')
       }
 
-      // 2. 如果余额支付，检查余额并扣除
-      if (payWithBalance && recalculatedFinalPrice > 0) {
-        if (currentBalance < recalculatedFinalPrice) {
-          throw new Error('余额不足')
-        }
-
-        // 扣除余额
-        await transaction.collection('user').doc(user._id).update({
-          data: {
-            balance: db.command.inc(-recalculatedFinalPrice)
-          }
-        })
-      }
-
-      // 3. 创建订单
+      // 2. 创建订单
       const date = new Date() // 记录订单创建时间
 
       const orderData = {
         type: 'order',
         goods: validatedGoods,
         totalPrice: recalculatedTotal,
+        deliveryFee,
+        packingFee: 0,
         finalPrice: recalculatedFinalPrice,
         orderType: 'delivery',
-        pay_status: !!payWithBalance,
+        pay_status: false,
+        status: 0,
+        refundedAmount: 0,
         createTime: db.serverDate(),
         _openid: openid,
         // 用户信息
@@ -401,6 +405,7 @@ exports.main = async (event, context) => {
         userPhone: user.phoneNumber || '',
         // 配送地址
         deliveryAddress: finalDeliveryAddress,
+        deliveryTime: finalDeliveryTime,
         remark: finalRemark
       }
 
@@ -413,8 +418,7 @@ exports.main = async (event, context) => {
       const orderWithId = {
         ...orderData,
         _id: orderId,
-        createTime: date, // 使用实际的 Date 对象替代 db.serverDate()
-        payWithBalance: payWithBalance // 添加支付方式标识，用于打印时显示
+        createTime: date // 使用实际的 Date 对象替代 db.serverDate()
       }
 
       return {
@@ -423,16 +427,6 @@ exports.main = async (event, context) => {
         order: orderWithId
       }
     })
-
-    // 4. 余额支付订单立即打印（微信支付在支付回调中打印）
-    if (result.success && result.orderId && payWithBalance) {
-      try {
-        await printOrder(result.orderId, result.order)
-      } catch (printErr) {
-        // 打印失败不影响订单创建，只记录日志
-        console.error('打印订单失败', printErr)
-      }
-    }
 
     return result
   } catch (err) {

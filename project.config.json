@@ -73,11 +73,17 @@
     "tabSize": 2
   },
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      {
+        "value": "images/bg.png",
+        "type": "file"
+      }
+    ],
     "include": []
   },
-  "appid": "wx41ed64212430d4ee",
+  "appid": "wxaa743c34053febd6",
   "cloud": true,
   "libVersion": "3.12.1",
-  "simulatorPluginLibVersion": {}
+  "simulatorPluginLibVersion": {},
+  "isGameTourist": false
 }

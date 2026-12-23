@@ -6,16 +6,148 @@
       <view class="storefront-mark cuIcon-shopfill"></view>
       <view class="storefront-copy">
         <view class="storefront-name">{{shopName}}</view>
-        <view class="storefront-welcome">
-          <text class="welcome-dot"></text>
-          <text class="welcome-text">{{welcomeText}}</text>
+        <view class="storefront-meta">
+          <text class="storefront-status-dot"></text>
+          <text>营业时间：{{businessHours}}</text>
+        </view>
+      </view>
+      <view class="storefront-view" bindtap="showStoreDetail">
+        <text>查看</text>
+        <text class="cuIcon-right"></text>
+      </view>
+    </view>
+    <view class="dish-search">
+      <view class="dish-search-field">
+        <text class="dish-search-icon cuIcon-search"></text>
+        <input
+          class="dish-search-input"
+          value="{{searchKeyword}}"
+          placeholder="搜索菜品名称或食材"
+          placeholder-class="dish-search-placeholder"
+          confirm-type="search"
+          bindinput="onSearchInput"
+          bindconfirm="onSearchConfirm" />
+        <view
+          class="dish-search-clear cuIcon-close"
+          wx:if="{{searchKeyword}}"
+          bindtap="clearSearch"
+          aria-label="清空搜索"></view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 门店详情 -->
+  <view class="store-detail-mask" wx:if="{{showStoreDetail}}" catchtap="closeStoreDetail">
+    <view class="store-detail-panel" catchtap="stopPropagation">
+      <view class="store-detail-header">
+        <view>
+          <view class="store-detail-title">{{shopName}}</view>
+          <view class="store-detail-subtitle">{{welcomeText}}</view>
+        </view>
+        <view class="store-detail-close cuIcon-close" bindtap="closeStoreDetail"></view>
+      </view>
+
+      <scroll-view class="store-detail-content" scroll-y>
+        <view class="store-announcement">
+          <view class="store-section-title">
+            <text class="cuIcon-notification"></text>
+            <text>商家公告</text>
+          </view>
+          <view class="store-announcement-text">{{shopAnnouncement}}</view>
+        </view>
+
+        <view class="store-info-list">
+          <view class="store-info-row">
+            <text class="store-info-icon cuIcon-time"></text>
+            <view class="store-info-copy">
+              <view class="store-info-label">营业时间</view>
+              <view class="store-info-value">{{businessHours}}</view>
+            </view>
+          </view>
+          <view class="store-info-row">
+            <text class="store-info-icon cuIcon-location"></text>
+            <view class="store-info-copy">
+              <view class="store-info-label">门店地址</view>
+              <view class="store-info-value">{{shopAddress}}</view>
+            </view>
+          </view>
+          <view class="store-info-row">
+            <text class="store-info-icon cuIcon-deliver"></text>
+            <view class="store-info-copy">
+              <view class="store-info-label">配送范围</view>
+              <view class="store-info-value">{{deliveryArea}}</view>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+
+      <view class="store-detail-actions">
+        <view class="store-detail-action contact" bindtap="contactStore">
+          <text class="cuIcon-phone"></text>
+          <text>联系门店</text>
+        </view>
+        <view class="store-detail-action navigate" bindtap="navigateToStore">
+          <text class="cuIcon-locationfill"></text>
+          <text>导航至门店</text>
         </view>
       </view>
     </view>
   </view>
 
   <!-- 主内容区 -->
-  <view class="main-content">
+  <view class="main-content {{searchActive ? 'search-mode' : ''}}">
+    <scroll-view
+      wx:if="{{searchActive}}"
+      class="search-results"
+      scroll-y
+      enhanced="{{true}}"
+      bounces="{{false}}"
+      show-scrollbar="{{false}}">
+      <view class="search-results-inner">
+        <view class="search-result-summary" wx:if="{{!searching && searchResults.length > 0}}">
+          找到 {{searchResults.length}} 个相关菜品
+        </view>
+        <view
+          class="goods-item search-goods-item"
+          bindtap="showDishDetail"
+          data-goods="{{item}}"
+          wx:for="{{searchResults}}"
+          wx:key="_id">
+          <image
+            wx:if="{{item.image}}"
+            class="goods-image"
+            src="{{item.image}}"
+            mode="aspectFill"></image>
+          <view wx:else class="goods-image goods-image-placeholder">暂无图片</view>
+          <view class="goods-info">
+            <view class="goods-name">{{item.name}}</view>
+            <view class="goods-desc" wx:if="{{item.description || item.desc}}">{{item.description || item.desc}}</view>
+            <view class="goods-footer">
+              <view class="goods-price">
+                <text class="price-symbol">¥</text>
+                <text class="price-num">{{item.price}}</text>
+                <text class="price-prefix" wx:if="{{item.hasMultipleSkus}}">起</text>
+              </view>
+              <view class="goods-actions" catchtap="stopPropagation">
+                <view class="action-btn reduce" wx:if="{{item.cartCount > 0}}" catchtap="reduceDishFromCart" data-goods="{{item}}">
+                  <text>-</text>
+                </view>
+                <view class="goods-count" wx:if="{{item.cartCount > 0}}">{{item.cartCount}}</view>
+                <view class="action-btn add" catchtap="addDishToCartDirect" data-goods="{{item}}">
+                  <text>+</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+        <view class="search-result-state" wx:if="{{searching}}">正在搜索...</view>
+        <view class="search-result-state" wx:if="{{!searching && searchResults.length === 0}}">
+          没有找到相关菜品，换个关键词试试
+        </view>
+      </view>
+    </scroll-view>
+
+    <block wx:else>
     <!-- 左侧分类菜单 -->
     <scroll-view
       class="menu-sidebar VerticalNav nav"
@@ -120,6 +252,7 @@
         <van-empty wx:if="{{allGoodsEmpty}}" description="暂无菜品" />
       </view>
     </scroll-view>
+    </block>
   </view>
 
   <!-- 悬浮购物车 -->

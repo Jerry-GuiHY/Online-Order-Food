@@ -27,6 +27,10 @@ Page({
     sectionMetrics: [],
     hasMoreGoodsSections: false,
     allGoodsEmpty: false,
+    searchKeyword: '',
+    searchActive: false,
+    searchResults: [],
+    searching: false,
     cart: {},
     cartCount: 0,
     cartTotalPrice: 0,
@@ -35,6 +39,15 @@ Page({
     userInfo: null,
     shopName: DEFAULT_SHOP_SETTINGS.shopName,
     welcomeText: DEFAULT_SHOP_SETTINGS.welcomeText,
+    businessHours: DEFAULT_SHOP_SETTINGS.businessHours,
+    shopAddress: DEFAULT_SHOP_SETTINGS.shopAddress,
+    deliveryArea: DEFAULT_SHOP_SETTINGS.deliveryArea,
+    servicePhone: DEFAULT_SHOP_SETTINGS.servicePhone,
+    shopAnnouncement: DEFAULT_SHOP_SETTINGS.shopAnnouncement,
+    shopLatitude: DEFAULT_SHOP_SETTINGS.shopLatitude,
+    shopLongitude: DEFAULT_SHOP_SETTINGS.shopLongitude,
+    shopLocationName: DEFAULT_SHOP_SETTINGS.shopLocationName,
+    showStoreDetail: false,
     showTagModal: false,
     currentDish: null,
     selectedSkuId: '',
@@ -84,6 +97,170 @@ Page({
     this.setData(settings)
   },
 
+  showStoreDetail() {
+    this.setData({ showStoreDetail: true })
+  },
+
+  closeStoreDetail() {
+    this.setData({ showStoreDetail: false })
+  },
+
+  contactStore() {
+    const phoneNumber = String(this.data.servicePhone || '').trim()
+    if (!phoneNumber) {
+      wx.showToast({ title: '门店电话暂未设置', icon: 'none' })
+      return
+    }
+
+    wx.makePhoneCall({ phoneNumber })
+  },
+
+  navigateToStore() {
+    const latitude = Number(this.data.shopLatitude)
+    const longitude = Number(this.data.shopLongitude)
+
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !latitude || !longitude) {
+      wx.showModal({
+        title: '暂时无法导航',
+        content: '门店尚未设置地图位置，可先联系门店确认路线。',
+        confirmText: '联系门店',
+        success: (res) => {
+          if (res.confirm) this.contactStore()
+        }
+      })
+      return
+    }
+
+    wx.openLocation({
+      latitude,
+      longitude,
+      scale: 18,
+      name: this.data.shopLocationName || this.data.shopName,
+      address: this.data.shopAddress
+    })
+  },
+
+  onSearchInput(e) {
+    const searchKeyword = String(e.detail.value || '')
+    const searchActive = Boolean(searchKeyword.trim())
+    this.searchRequestId = (this.searchRequestId || 0) + 1
+
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer)
+    }
+
+    this.setData({
+      searchKeyword,
+      searchActive,
+      searchResults: searchActive ? this.data.searchResults : [],
+      searching: searchActive
+    })
+
+    if (!searchActive) return
+
+    this.searchTimer = setTimeout(() => {
+      this.performSearch(searchKeyword)
+    }, 250)
+  },
+
+  onSearchConfirm(e) {
+    const searchKeyword = String(e.detail.value || this.data.searchKeyword || '')
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer)
+    }
+    if (searchKeyword.trim()) {
+      this.performSearch(searchKeyword)
+    }
+  },
+
+  clearSearch() {
+    this.searchRequestId = (this.searchRequestId || 0) + 1
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer)
+      this.searchTimer = null
+    }
+    this.setData({
+      searchKeyword: '',
+      searchActive: false,
+      searchResults: [],
+      searching: false
+    })
+  },
+
+  async loadSearchGoods() {
+    if (this.searchGoodsCache) return this.searchGoodsCache
+    if (this.searchGoodsPromise) return this.searchGoodsPromise
+
+    this.searchGoodsPromise = (async () => {
+      const pageSize = 20
+      const allGoods = []
+      let skip = 0
+
+      while (true) {
+        const result = await db.collection('dish')
+          .where({ status: 1 })
+          .skip(skip)
+          .limit(pageSize)
+          .get()
+        const list = result.data || []
+
+        list.forEach(goods => {
+          const normalized = this.normalizeDish(goods)
+          normalized.cartCount = this.getDishCartCount(normalized._id)
+          allGoods.push(normalized)
+        })
+
+        if (list.length < pageSize) break
+        skip += pageSize
+      }
+
+      this.searchGoodsCache = allGoods
+      return allGoods
+    })()
+
+    try {
+      return await this.searchGoodsPromise
+    } finally {
+      this.searchGoodsPromise = null
+    }
+  },
+
+  async performSearch(rawKeyword) {
+    const keyword = String(rawKeyword || '').trim()
+    if (!keyword) {
+      this.clearSearch()
+      return
+    }
+
+    const requestId = (this.searchRequestId || 0) + 1
+    this.searchRequestId = requestId
+    this.setData({ searching: true })
+
+    try {
+      const goods = await this.loadSearchGoods()
+      if (requestId !== this.searchRequestId || keyword !== this.data.searchKeyword.trim()) return
+
+      const normalizedKeyword = keyword.toLowerCase()
+      const searchResults = goods.filter(item => {
+        const searchableText = [item.name, item.description, item.desc]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        return searchableText.includes(normalizedKeyword)
+      })
+
+      this.setData({
+        searchResults,
+        searching: false
+      })
+    } catch (err) {
+      console.error('搜索菜品失败', err)
+      if (requestId !== this.searchRequestId) return
+      this.setData({ searching: false })
+      wx.showToast({ title: '搜索失败，请重试', icon: 'none' })
+    }
+  },
+
   normalizeDish(goods) {
     return normalizeDishData(goods)
   },
@@ -102,15 +279,6 @@ Page({
 
       if (res.data && res.data.length > 0) {
         const user = res.data[0]
-        if (typeof user.balance === 'undefined') {
-          await db.collection('user').doc(user._id).update({
-            data: {
-              balance: 0
-            }
-          })
-          user.balance = 0
-        }
-
         app.globalData.userInfo = user
         this.setData({
           userInfo: user
@@ -168,6 +336,7 @@ Page({
   },
 
   async loadMenu(showLoading = true) {
+    this.searchGoodsCache = null
     if (showLoading) {
       wx.showLoading({ title: '加载中...' })
     }
@@ -1064,6 +1233,16 @@ Page({
     }
 
     const goodsSections = this.syncCartCountInSections(this.data.goodsSections, cart)
+    const searchResults = (this.data.searchResults || []).map(goods => ({
+      ...goods,
+      cartCount: this.getDishCartCount(goods._id, cart)
+    }))
+    if (this.searchGoodsCache) {
+      this.searchGoodsCache = this.searchGoodsCache.map(goods => ({
+        ...goods,
+        cartCount: this.getDishCartCount(goods._id, cart)
+      }))
+    }
     saveStoredCart(cart)
 
     this.setData({
@@ -1072,6 +1251,7 @@ Page({
       cartTotalPrice: totalPrice,
       cartTotalPriceText: totalPrice.toFixed(2),
       goodsSections,
+      searchResults,
       showCart: totalCount > 0 ? this.data.showCart : false
     })
   },

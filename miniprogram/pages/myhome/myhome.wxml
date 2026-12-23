@@ -25,8 +25,8 @@
 
     <view class="hero-metrics">
       <view class="metric-item">
-        <view class="metric-label">账户余额</view>
-        <view class="metric-value">¥{{userInfo.balance || 0}}</view>
+        <view class="metric-label">已消费金额</view>
+        <view class="metric-value">¥{{spentAmount}}</view>
       </view>
       <view class="metric-divider"></view>
       <view class="metric-item" bindtap="goToOrder">
@@ -46,12 +46,12 @@
         <view class="service-title">我的订单</view>
         <view class="service-desc">消费记录</view>
       </view>
-      <button class="service-tile contact-tile" open-type="contact">
+      <button class="service-tile contact-tile" bindtap="contactService">
         <view class="service-icon-wrap amber">
           <van-icon name="service-o" size="44rpx" color="#d94335" />
         </view>
-        <view class="service-title">联系客服</view>
-        <view class="service-desc">问题反馈</view>
+        <view class="service-title">电话联系退单</view>
+        <view class="service-desc">13514916382</view>
       </button>
     </view>
   </view>

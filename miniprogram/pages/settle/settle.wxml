@@ -38,12 +38,47 @@
     </view>
   </view>
 
+  <view class="section">
+    <view class="delivery-time-row">
+      <view class="section-title delivery-time-title">配送时间</view>
+      <picker
+        class="delivery-time-select"
+        wx:if="{{deliveryOptions.length > 0}}"
+        mode="selector"
+        range="{{deliveryOptions}}"
+        value="{{deliveryIndex}}"
+        bindchange="onDeliveryTimeChange">
+        <view class="form-input delivery-time-picker">{{deliveryTime}}</view>
+      </picker>
+      <view class="delivery-closed" wx:else>暂时无法选择配送时间，请稍后再试</view>
+    </view>
+    <view class="delivery-area">配送范围：{{deliveryArea}}</view>
+  </view>
+
+  <view class="section price-summary">
+    <view class="section-title">费用明细</view>
+    <view class="price-row">
+      <text>菜品金额</text>
+      <text>¥{{priceHelper.formatPrice(totalPrice)}}</text>
+    </view>
+    <view class="price-row">
+      <text>配送费</text>
+      <text class="delivery-fee-free" wx:if="{{deliveryFee === 0}}">免费</text>
+      <text wx:else>¥{{priceHelper.formatPrice(deliveryFee)}}</text>
+    </view>
+    <view class="price-row">
+      <text>打包费</text>
+      <text class="delivery-fee-free">无</text>
+    </view>
+    <view class="price-note">11:30、13:00、17:30、18:30 四个预约时段免配送费，其余时段配送费 2.25 元。</view>
+  </view>
+
   <!-- 订单备注 -->
   <view class="section">
     <view class="section-title">备注</view>
     <textarea
       class="remark-input"
-      placeholder="可填写口味、配送时间或其他备注（选填）"
+      placeholder="可填写口味或其他备注（选填）"
       maxlength="120"
       value="{{remark}}"
       bindinput="onRemarkInput"
@@ -92,32 +127,15 @@
   <view class="section payment-section">
     <view class="section-title">支付方式</view>
     <view class="pay-method-list">
-      <!-- 余额支付 -->
-      <view
-        class="pay-method-item {{payMethod === 'balance' ? 'active' : ''}}"
-        data-value="balance"
-        bind:tap="selectPayMethod">
-        <view class="pay-method-content">
-          <view class="pay-method-left">
-            <view class="pay-method-title">余额支付</view>
-            <view class="pay-method-desc">余额：¥{{priceHelper.formatPrice(userBalance)}}</view>
-          </view>
-          <view class="pay-method-radio {{payMethod === 'balance' ? 'checked' : ''}}">
-            <view class="radio-dot" wx:if="{{payMethod === 'balance'}}"></view>
-          </view>
-        </view>
-      </view>
       <!-- 微信支付 -->
       <view
-        class="pay-method-item {{payMethod === 'wechat' ? 'active' : ''}}"
-        data-value="wechat"
-        bind:tap="selectPayMethod">
+        class="pay-method-item active">
         <view class="pay-method-content">
           <view class="pay-method-left">
             <view class="pay-method-title">微信支付</view>
           </view>
-          <view class="pay-method-radio {{payMethod === 'wechat' ? 'checked' : ''}}">
-            <view class="radio-dot" wx:if="{{payMethod === 'wechat'}}"></view>
+          <view class="pay-method-radio checked">
+            <view class="radio-dot"></view>
           </view>
         </view>
       </view>

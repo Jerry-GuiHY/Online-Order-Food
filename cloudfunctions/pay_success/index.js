@@ -2,13 +2,13 @@
 const cloud = require('wx-server-sdk')
 
 cloud.init({
-  env: '填写你的环境ID'
+  env: 'cloud1-d6gu2pmoobc6bd28a'
 })
 
 const db = cloud.database({
   throwOnNotFound: false
 })
-const DEFAULT_SHOP_NAME = '餐饮店'
+const DEFAULT_SHOP_NAME = '老陶记麻辣烫'
 
 // 生成打印内容
 function generatePrintContent(order) {
@@ -93,6 +93,9 @@ function generatePrintContent(order) {
     content += `<LEFT>电话: ${escapeHtml(order.deliveryAddress.phone || '')}</LEFT><BR>`
     content += `<LEFT>地址: ${escapeHtml(order.deliveryAddress.address || '')}</LEFT><BR>`
   }
+  if (order.deliveryTime) {
+    content += `<LEFT>配送时间: ${escapeHtml(order.deliveryTime)}</LEFT><BR>`
+  }
   
   content += `<C>--------------商品--------------</C><BR>`
   
@@ -123,10 +126,12 @@ function generatePrintContent(order) {
   }
   
   // 价格信息
+  const deliveryFee = Number(order.deliveryFee || 0)
   const finalPrice = (order.finalPrice || 0).toFixed(2)
   
   // 添加分隔线隔开菜品
   content += `<C>--------------------------------</C><BR>`
+  content += `<RIGHT>配送费  ${deliveryFee > 0 ? `￥${deliveryFee.toFixed(2)}` : '免费'}</RIGHT><BR>`
   
   // 实付价格，居右显示
   content += `<RIGHT><font# bolder=0 height=2 width=1>实付  ￥${finalPrice}</font#></RIGHT><BR>`
@@ -169,8 +174,8 @@ async function printOrderAsync(orderId, orderData) {
     const printContent = generatePrintContent(orderData)
     
     // 3. 调用打印接口
-    // 根据订单类型设置播报音源：20-外卖订单
-    const voice = '20'
+    // 大趋设备音源：18-自营外卖新订单
+    const voice = '18'
     
     const printRes = await cloud.callFunction({
       name: 'printManage',
@@ -219,29 +224,28 @@ exports.main = async (event, context) => {
         await transaction.rollback('订单不存在')
       }
 
+      const shouldPrint = order.type === 'order' && !order.pay_status
+
       // 2. 更新订单支付状态（幂等处理：即使多次回调也只会保持为已支付）
       await transaction.collection('order').doc(orderId).update({
         data: {
           pay_status: true,
-          // status: order.status !== undefined ? order.status : 1, // 默认标记为已完成
+          status: order.pay_status ? order.status : 4,
           payTime: db.serverDate()
         }
       })
 
-      // 支付成功后打印小票
-      if (order.type === 'order') {
-        // 异步打印，不阻塞支付回调
-        printOrderAsync(orderId, order).catch(err => {
-          console.error('打印订单失败', err)
-        })
-      }
-
       return {
-        success: true
+        success: true,
+        shouldPrint,
+        order
       }
     })
 
     if (result.success) {
+      if (result.shouldPrint) {
+        await printOrderAsync(orderId, result.order)
+      }
       // 需要返回该字段，否则云支付会一直回调
       return { errcode: 0, errmsg: '支付成功' }
     }

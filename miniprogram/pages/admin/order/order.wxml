@@ -2,10 +2,6 @@
 <view class="page">
   <!-- 筛选栏 -->
   <view class="filter-bar">
-    <van-tabs active="{{orderType}}" bind:change="onChange" color="#d94335" swipeable="{{false}}">
-      <van-tab title="全部订单" />
-      <van-tab title="外卖订单" />
-    </van-tabs>
     <view class="refresh-bar">
       <view class="refresh-btn" bindtap="refreshOrders">刷新</view>
       <text class="refresh-tip">每 10 秒自动刷新</text>
@@ -25,7 +21,7 @@
           </view>
         </view>
         <view class="order-type">
-          <text>外卖订单</text>
+          <text>{{item.statusText}}</text>
         </view>
       </view>
 
@@ -59,10 +55,16 @@
           <view class="order-time">
             {{item.createTimeText}}
           </view>
-          <view class="order-table-code" wx:if="{{item.deliveryAddress}}">
+          <view class="order-detail-text" wx:if="{{item.deliveryAddress}}">
             地址：{{item.deliveryAddress.name}} {{item.deliveryAddress.phone}} {{item.deliveryAddress.address}}
           </view>
-          <view class="order-table-code" wx:if="{{item.remark}}">
+          <view class="order-detail-text" wx:if="{{item.deliveryTime}}">
+            配送时间：{{item.deliveryTime}}
+          </view>
+          <view class="order-detail-text">
+            配送费：{{item.deliveryFee > 0 ? '¥' + item.deliveryFeeText : '免费'}}
+          </view>
+          <view class="order-detail-text" wx:if="{{item.remark}}">
             备注：{{item.remark}}
           </view>
           <!-- 打印状态 -->
@@ -77,8 +79,13 @@
             <text class="price-label">实付：</text>
             <text class="price-num">¥{{item.finalPrice}}</text>
           </view>
+          <view class="refund-summary" wx:if="{{item.refundedAmount > 0}}">
+            已退款 ¥{{item.refundedAmountText}} · 剩余可退 ¥{{item.remainingRefundAmountText}}
+          </view>
           <view class="action-btns">
-            <!-- <view class="action-btn delete" bindtap="deleteOrder" data-order="{{item}}" catchtap="stopPropagation">删除</view> -->
+            <view class="action-btn start" wx:if="{{item.canStartPreparation}}" bindtap="updateOrderStatus" data-order="{{item}}" data-status="1">开始制作</view>
+            <view class="action-btn complete" wx:if="{{item.canComplete}}" bindtap="updateOrderStatus" data-order="{{item}}" data-status="2">制作完成</view>
+            <view class="action-btn refund" wx:if="{{item.canPartialRefund}}" bindtap="partialRefund" data-order="{{item}}">漏加食材退款</view>
           </view>
         </view>
       </view>
@@ -88,4 +95,3 @@
   </view>
 
 </view>
-
